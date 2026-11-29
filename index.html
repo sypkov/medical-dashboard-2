@@ -1107,6 +1107,8 @@ function renderProtocolTables(host,rows,inventory=null,plans=[]){
     const stockValid=stock&&Number.isFinite(mgPerAmpoule)&&mgPerAmpoule>0&&receipts.length>0&&receipts.every(receipt=>validLabDate(receipt.date)&&Number.isFinite(Number(receipt.ampoules))&&Number(receipt.ampoules)>0);
     const receivedBy=date=>receipts.filter(receipt=>receipt.date<=date).reduce((sum,receipt)=>sum+Number(receipt.ampoules)*mgPerAmpoule,0);
     const stockText=mg=>format(mg)+' мг · '+format(mg/mgPerAmpoule)+' ампулы в эквиваленте';
+    const lossRate=0.10;
+    const withLosses=mg=>Math.round(mg*(1+lossRate)*1000)/1000;
     if(omnadren){
       for(const event of ordered){
         const valid=event.dose!==null&&event.dose!==undefined&&String(event.dose).trim()!==''&&Number.isFinite(Number(event.dose))&&Number(event.dose)>=0&&String(event.dose_unit||'').trim().toLowerCase()==='мг';
@@ -1118,6 +1120,7 @@ function renderProtocolTables(host,rows,inventory=null,plans=[]){
         cumulative.set(event,{total,missing});
       }
       text(section,'p',(missing?'Подтверждённая сумма доз: ':'Всего введено: ')+format(total)+' мг','protocol-dose-total');
+      text(section,'p','Расход с учётом потерь 10%: '+format(withLosses(total))+' мг · потери '+format(withLosses(total)-total)+' мг','protocol-dose-with-losses');
       for(const [dose,count] of [...doses].sort((a,b)=>b[0]-a[0])){
         text(section,'div',format(dose)+' мг × '+count+' = '+format(dose*count)+' мг','protocol-dose-breakdown');
       }
@@ -1126,9 +1129,10 @@ function renderProtocolTables(host,rows,inventory=null,plans=[]){
         const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Saratov'}).format(new Date());
         const currentTotal=ordered.filter(event=>String(event.event_at).slice(0,10)<=today).reduce((sum,event)=>sum+Number(event.dose),0);
         text(section,'p','Расчётный остаток: '+stockText(receivedBy(today)-currentTotal),'protocol-stock-balance');
+        text(section,'p','Остаток с учётом потерь 10%: '+stockText(receivedBy(today)-withLosses(currentTotal)),'protocol-stock-with-losses');
         text(section,'div','1 ампула = '+format(Number(stock.ml_per_ampoule))+' мл = '+format(mgPerAmpoule)+' мг');
         for(const receipt of receipts)text(section,'div',receipt.label+' · '+displayMedicalDate(receipt.date)+' · '+format(Number(receipt.ampoules))+' ампул','protocol-stock-receipt');
-        text(section,'small','Остаток рассчитан по введённым дозам, без учёта потерь при наборе и утилизации.');
+        text(section,'small','Расход с потерями = введённая доза × 1,10; потери = 10% от введённой дозы. Оба варианта остатка приведены отдельно.');
       }
     }
     function tableInto(parent,entries,archive=false){
@@ -1151,7 +1155,11 @@ function renderProtocolTables(host,rows,inventory=null,plans=[]){
           if(event.planned){text(balance,'span','Плановая');continue}
           const value=cumulative.get(event);
           text(balance,'div','Накоплено: '+format(value.total)+' мг'+(value.missing?' · неполный итог':''));
-          if(stockValid&&!value.missing)text(balance,'div','Остаток: '+stockText(receivedBy(String(event.event_at).slice(0,10))-value.total));
+          text(balance,'div','Расход с потерями 10%: '+format(withLosses(value.total))+' мг'+(value.missing?' · неполный итог':''));
+          if(stockValid&&!value.missing){
+            text(balance,'div','Остаток: '+stockText(receivedBy(String(event.event_at).slice(0,10))-value.total));
+            text(balance,'div','Остаток с потерями 10%: '+stockText(receivedBy(String(event.event_at).slice(0,10))-withLosses(value.total)));
+          }
         }
       }
     }
